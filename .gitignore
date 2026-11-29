@@ -1,0 +1,38 @@
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# .NET
+**/bin/
+**/obj/
+*.user
+*.suo
+
+# Node.js
+node_modules/
+.next/
+out/
+dist/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Generated files
+simulator/output/*
+!simulator/output/.gitkeep
+
+# macOS
+.DS_Store
+
+# IDE
+.vscode/
+.idea/
