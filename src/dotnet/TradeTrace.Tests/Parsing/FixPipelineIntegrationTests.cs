@@ -25,6 +25,7 @@ public class FixPipelineIntegrationTests
             "17=EXEC-001",
             "37=ORD-001",
             "39=1",
+            "150=F",
             "14=40",
             "6=250.50",
             "60=20261130-10:15:30",
@@ -86,7 +87,12 @@ public class FixPipelineIntegrationTests
             250.50m,
             lifecycle.CurrentOrder.AverageFillPrice);
 
+        // Verify execution type is preserved in lifecycle history.
         Assert.Single(lifecycle.Events);
+
+        Assert.Equal(
+            ExecutionType.Trade,
+            lifecycle.Events[0].ExecutionType);
 
         Assert.Equal(
             "EXEC-001",

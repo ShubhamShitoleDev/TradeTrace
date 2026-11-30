@@ -1,3 +1,4 @@
+
 using System.Globalization;
 using TradeTrace.Core.Models;
 using TradeTrace.Infrastructure.Protocols.Fix.Models;
@@ -10,7 +11,6 @@ public sealed class FixExecutionReportMapper
     {
         ArgumentNullException.ThrowIfNull(message);
 
-        // Only Execution Reports (35=8) are supported.
         if (message.MessageType != "8")
         {
             return FixMappingResult.Fail(
@@ -27,6 +27,9 @@ public sealed class FixExecutionReportMapper
         if (!TryReadField(message, 39, true, out var statusValue, out error))
             return FixMappingResult.Fail(error!);
 
+        if (!TryReadField(message, 150, true, out var executionTypeValue, out error))
+            return FixMappingResult.Fail(error!);
+
         if (!TryReadField(message, 14, true, out var cumQtyValue, out error))
             return FixMappingResult.Fail(error!);
 
@@ -40,14 +43,18 @@ public sealed class FixExecutionReportMapper
         if (!TryReadField(message, 58, false, out var reason, out error))
             return FixMappingResult.Fail(error!);
 
-        // Parse order status
         if (!TryMapStatus(statusValue!, out var status))
         {
             return FixMappingResult.Fail(
                 $"Unsupported FIX OrdStatus (tag 39): {statusValue}");
         }
 
-        // Parse cumulative filled quantity
+        if (!TryMapExecutionType(executionTypeValue!, out var executionType))
+        {
+            return FixMappingResult.Fail(
+                $"Unsupported FIX ExecType (tag 150): {executionTypeValue}");
+        }
+
         if (!decimal.TryParse(
                 cumQtyValue,
                 NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
@@ -59,7 +66,6 @@ public sealed class FixExecutionReportMapper
                 "Invalid cumulative filled quantity (tag 14).");
         }
 
-        // Parse average fill price
         decimal? averageFillPrice = null;
 
         if (cumulativeFilledQuantity > 0)
@@ -99,7 +105,8 @@ public sealed class FixExecutionReportMapper
             occurredAt,
             cumulativeFilledQuantity,
             averageFillPrice,
-            reason);
+            reason,
+            executionType);
 
         return FixMappingResult.Ok(orderEvent);
     }
@@ -122,6 +129,37 @@ public sealed class FixExecutionReportMapper
         };
 
         return status != OrderStatus.Unknown;
+    }
+
+    private static bool TryMapExecutionType(
+        string value,
+        out ExecutionType executionType)
+    {
+        executionType = value switch
+        {
+            "0" => ExecutionType.New,
+            "1" => ExecutionType.PartialFill,
+            "2" => ExecutionType.Fill,
+            "3" => ExecutionType.DoneForDay,
+            "4" => ExecutionType.Canceled,
+            "5" => ExecutionType.Replace,
+            "6" => ExecutionType.PendingCancel,
+            "7" => ExecutionType.Stopped,
+            "8" => ExecutionType.Rejected,
+            "9" => ExecutionType.Suspended,
+            "A" => ExecutionType.PendingNew,
+            "B" => ExecutionType.Calculated,
+            "C" => ExecutionType.Expired,
+            "D" => ExecutionType.Restated,
+            "E" => ExecutionType.PendingReplace,
+            "F" => ExecutionType.Trade,
+            "G" => ExecutionType.TradeCorrect,
+            "H" => ExecutionType.TradeCancel,
+            "I" => ExecutionType.OrderStatus,
+            _ => (ExecutionType)(-1)
+        };
+
+        return (int)executionType != -1;
     }
 
     private static bool TryReadField(

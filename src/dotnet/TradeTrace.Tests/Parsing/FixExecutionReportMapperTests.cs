@@ -23,6 +23,7 @@ public class FixExecutionReportMapperTests
             new FixField(17, "EXEC-001"),
             new FixField(37, "ORD-001"),
             new FixField(39, "1"),
+            new FixField(150, "F"),
             new FixField(14, "40"),
             new FixField(6, "250.50"),
             new FixField(60, "20261130-10:15:30"),
@@ -49,9 +50,7 @@ public class FixExecutionReportMapperTests
     [Fact]
     public void Map_ValidExecutionReport_ShouldReturnOrderEvent()
     {
-        var message = CreateMessage();
-
-        var result = _mapper.Map(message);
+        var result = _mapper.Map(CreateMessage());
 
         Assert.True(result.Success);
         Assert.NotNull(result.OrderEvent);
@@ -59,6 +58,7 @@ public class FixExecutionReportMapperTests
         Assert.Equal("EXEC-001", result.OrderEvent.EventId);
         Assert.Equal("ORD-001", result.OrderEvent.OrderId);
         Assert.Equal(OrderStatus.PartiallyFilled, result.OrderEvent.Status);
+        Assert.Equal(ExecutionType.Trade, result.OrderEvent.ExecutionType);
         Assert.Equal(40m, result.OrderEvent.CumulativeFilledQuantity);
         Assert.Equal(250.50m, result.OrderEvent.AverageFillPrice);
         Assert.Equal("Partial execution", result.OrderEvent.Reason);
@@ -71,9 +71,7 @@ public class FixExecutionReportMapperTests
     [Fact]
     public void Map_NonExecutionReport_ShouldFail()
     {
-        var message = CreateMessage(messageType: "D");
-
-        var result = _mapper.Map(message);
+        var result = _mapper.Map(CreateMessage(messageType: "D"));
 
         Assert.False(result.Success);
         Assert.Null(result.OrderEvent);
@@ -92,6 +90,35 @@ public class FixExecutionReportMapperTests
         Assert.False(result.Success);
         Assert.Null(result.OrderEvent);
         Assert.Contains("17", result.Error);
+    }
+
+    [Fact]
+    public void Map_MissingExecType_ShouldFail()
+    {
+        var fields = CreateValidFields()
+            .Where(field => field.Tag != 150)
+            .ToList();
+
+        var result = _mapper.Map(CreateMessage(fields));
+
+        Assert.False(result.Success);
+        Assert.Contains("150", result.Error);
+    }
+
+    [Fact]
+    public void Map_UnsupportedExecType_ShouldFail()
+    {
+        var fields = CreateValidFields()
+            .Select(field =>
+                field.Tag == 150
+                    ? new FixField(150, "Z")
+                    : field)
+            .ToList();
+
+        var result = _mapper.Map(CreateMessage(fields));
+
+        Assert.False(result.Success);
+        Assert.Contains("Unsupported FIX ExecType", result.Error);
     }
 
     [Fact]

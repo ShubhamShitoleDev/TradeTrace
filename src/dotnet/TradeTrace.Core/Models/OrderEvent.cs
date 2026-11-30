@@ -1,4 +1,3 @@
-
 namespace TradeTrace.Core.Models;
 
 public sealed record OrderEvent(
@@ -8,5 +7,6 @@ public sealed record OrderEvent(
     DateTimeOffset OccurredAt,
     decimal CumulativeFilledQuantity,
     decimal? AverageFillPrice,
-    string? Reason
+    string? Reason,
+    ExecutionType? ExecutionType = null
 );
