@@ -1,4 +1,3 @@
-
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -11,31 +10,36 @@ namespace TradeTrace.Tests.Parsing;
 
 public class FixExecutionReportMapperTests
 {
-    private static readonly DateTimeOffset SendingTime =
-        new(2026, 11, 30, 10, 15, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset SendingTime = new(
+        2026,
+        11,
+        30,
+        10,
+        15,
+        0,
+        TimeSpan.Zero
+    );
 
     private readonly FixExecutionReportMapper _mapper = new();
 
     private static List<FixField> CreateValidFields()
-{
-    return
-    [
-        new FixField(17, "EXEC-001"),
-        new FixField(37, "ORD-001"),
-        new FixField(39, "1"),
-        new FixField(150, "F"),
-        new FixField(14, "40"),
-        new FixField(6, "250.50"),
-        new FixField(32, "40"),
-        new FixField(31, "250.50"),
-        new FixField(60, "20261130-10:15:30"),
-        new FixField(58, "Partial execution")
-    ];
-}
+    {
+        return
+        [
+            new FixField(17, "EXEC-001"),
+            new FixField(37, "ORD-001"),
+            new FixField(39, "1"),
+            new FixField(150, "F"),
+            new FixField(14, "40"),
+            new FixField(6, "250.50"),
+            new FixField(32, "40"),
+            new FixField(31, "250.50"),
+            new FixField(60, "20261130-10:15:30"),
+            new FixField(58, "Partial execution"),
+        ];
+    }
 
-    private static FixMessage CreateMessage(
-        List<FixField>? fields = null,
-        string messageType = "8")
+    private static FixMessage CreateMessage(List<FixField>? fields = null, string messageType = "8")
     {
         return new FixMessage(
             "FIX.4.4",
@@ -46,7 +50,8 @@ public class FixExecutionReportMapperTests
             "TARGET",
             SendingTime,
             "123",
-            fields ?? CreateValidFields());
+            fields ?? CreateValidFields()
+        );
     }
 
     [Fact]
@@ -67,7 +72,8 @@ public class FixExecutionReportMapperTests
 
         Assert.Equal(
             new DateTimeOffset(2026, 11, 30, 10, 15, 30, TimeSpan.Zero),
-            result.OrderEvent.OccurredAt);
+            result.OrderEvent.OccurredAt
+        );
     }
 
     [Fact]
@@ -83,9 +89,7 @@ public class FixExecutionReportMapperTests
     [Fact]
     public void Map_MissingRequiredTag_ShouldFail()
     {
-        var fields = CreateValidFields()
-            .Where(field => field.Tag != 17)
-            .ToList();
+        var fields = CreateValidFields().Where(field => field.Tag != 17).ToList();
 
         var result = _mapper.Map(CreateMessage(fields));
 
@@ -97,9 +101,7 @@ public class FixExecutionReportMapperTests
     [Fact]
     public void Map_MissingExecType_ShouldFail()
     {
-        var fields = CreateValidFields()
-            .Where(field => field.Tag != 150)
-            .ToList();
+        var fields = CreateValidFields().Where(field => field.Tag != 150).ToList();
 
         var result = _mapper.Map(CreateMessage(fields));
 
@@ -111,10 +113,7 @@ public class FixExecutionReportMapperTests
     public void Map_UnsupportedExecType_ShouldFail()
     {
         var fields = CreateValidFields()
-            .Select(field =>
-                field.Tag == 150
-                    ? new FixField(150, "Z")
-                    : field)
+            .Select(field => field.Tag == 150 ? new FixField(150, "Z") : field)
             .ToList();
 
         var result = _mapper.Map(CreateMessage(fields));
@@ -127,10 +126,7 @@ public class FixExecutionReportMapperTests
     public void Map_UnsupportedOrderStatus_ShouldFail()
     {
         var fields = CreateValidFields()
-            .Select(field =>
-                field.Tag == 39
-                    ? new FixField(39, "3")
-                    : field)
+            .Select(field => field.Tag == 39 ? new FixField(39, "3") : field)
             .ToList();
 
         var result = _mapper.Map(CreateMessage(fields));
@@ -155,10 +151,7 @@ public class FixExecutionReportMapperTests
     public void Map_InvalidTransactionTime_ShouldFail()
     {
         var fields = CreateValidFields()
-            .Select(field =>
-                field.Tag == 60
-                    ? new FixField(60, "INVALID-TIME")
-                    : field)
+            .Select(field => field.Tag == 60 ? new FixField(60, "INVALID-TIME") : field)
             .ToList();
 
         var result = _mapper.Map(CreateMessage(fields));
@@ -170,9 +163,7 @@ public class FixExecutionReportMapperTests
     [Fact]
     public void Map_MissingTransactionTime_ShouldUseSendingTime()
     {
-        var fields = CreateValidFields()
-            .Where(field => field.Tag != 60)
-            .ToList();
+        var fields = CreateValidFields().Where(field => field.Tag != 60).ToList();
 
         var result = _mapper.Map(CreateMessage(fields));
 
@@ -181,134 +172,106 @@ public class FixExecutionReportMapperTests
         Assert.Equal(SendingTime, result.OrderEvent.OccurredAt);
     }
 
+    [Fact]
+    public void Map_TradeCorrect_ShouldMapReferenceAndExecutionDetails()
+    {
+        var fields = CreateValidFields()
+            .Select(field =>
+                field.Tag switch
+                {
+                    150 => new FixField(150, "G"),
+                    32 => new FixField(32, "45"),
+                    31 => new FixField(31, "255.50"),
+                    _ => field,
+                }
+            )
+            .ToList();
 
-[Fact]
-public void Map_TradeCorrect_ShouldMapReferenceAndExecutionDetails()
-{
-    var fields = CreateValidFields()
-        .Select(field => field.Tag switch
-        {
-            150 => new FixField(150, "G"),
-            32 => new FixField(32, "45"),
-            31 => new FixField(31, "255.50"),
-            _ => field
-        })
-        .ToList();
+        fields.Add(new FixField(19, "EXEC-ORIGINAL"));
 
-    fields.Add(new FixField(19, "EXEC-ORIGINAL"));
+        var result = _mapper.Map(CreateMessage(fields));
 
-    var result = _mapper.Map(CreateMessage(fields));
+        Assert.True(result.Success, result.Error);
+        Assert.NotNull(result.OrderEvent);
 
-    Assert.True(result.Success, result.Error);
-    Assert.NotNull(result.OrderEvent);
+        Assert.Equal(ExecutionType.TradeCorrect, result.OrderEvent.ExecutionType);
 
-    Assert.Equal(
-        ExecutionType.TradeCorrect,
-        result.OrderEvent.ExecutionType);
+        Assert.Equal("EXEC-ORIGINAL", result.OrderEvent.ExecutionReferenceId);
 
-    Assert.Equal(
-        "EXEC-ORIGINAL",
-        result.OrderEvent.ExecutionReferenceId);
+        Assert.Equal(45m, result.OrderEvent.LastQuantity);
+        Assert.Equal(255.50m, result.OrderEvent.LastPrice);
+    }
 
-    Assert.Equal(45m, result.OrderEvent.LastQuantity);
-    Assert.Equal(255.50m, result.OrderEvent.LastPrice);
-}
+    [Fact]
+    public void Map_TradeCancel_ShouldMapReferenceId()
+    {
+        var fields = CreateValidFields();
 
-[Fact]
-public void Map_TradeCancel_ShouldMapReferenceId()
-{
-    var fields = CreateValidFields();
+        fields.Add(new FixField(19, "EXEC-ORIGINAL"));
 
-    fields.Add(new FixField(19, "EXEC-ORIGINAL"));
+        fields = fields.Select(field => field.Tag == 150 ? new FixField(150, "H") : field).ToList();
 
-    fields = fields
-        .Select(field =>
-            field.Tag == 150
-                ? new FixField(150, "H")
-                : field)
-        .ToList();
+        var result = _mapper.Map(CreateMessage(fields));
 
-    var result = _mapper.Map(CreateMessage(fields));
+        Assert.True(result.Success, result.Error);
+        Assert.NotNull(result.OrderEvent);
 
-    Assert.True(result.Success, result.Error);
-    Assert.NotNull(result.OrderEvent);
+        Assert.Equal(ExecutionType.TradeCancel, result.OrderEvent.ExecutionType);
 
-    Assert.Equal(
-        ExecutionType.TradeCancel,
-        result.OrderEvent.ExecutionType);
+        Assert.Equal("EXEC-ORIGINAL", result.OrderEvent.ExecutionReferenceId);
+    }
 
-    Assert.Equal(
-        "EXEC-ORIGINAL",
-        result.OrderEvent.ExecutionReferenceId);
-}
+    [Fact]
+    public void Map_TradeCorrect_WithoutExecRefId_ShouldFail()
+    {
+        var fields = CreateValidFields();
 
-[Fact]
-public void Map_TradeCorrect_WithoutExecRefId_ShouldFail()
-{
-    var fields = CreateValidFields();
+        fields = fields.Select(field => field.Tag == 150 ? new FixField(150, "G") : field).ToList();
 
-    fields = fields
-        .Select(field =>
-            field.Tag == 150
-                ? new FixField(150, "G")
-                : field)
-        .ToList();
+        var result = _mapper.Map(CreateMessage(fields));
 
-    var result = _mapper.Map(CreateMessage(fields));
+        Assert.False(result.Success);
+        Assert.Contains("ExecRefID", result.Error);
+    }
 
-    Assert.False(result.Success);
-    Assert.Contains("ExecRefID", result.Error);
-}
+    [Fact]
+    public void Map_TradeCancel_WithoutExecRefId_ShouldFail()
+    {
+        var fields = CreateValidFields()
+            .Select(field => field.Tag == 150 ? new FixField(150, "H") : field)
+            .ToList();
 
-[Fact]
-public void Map_TradeCancel_WithoutExecRefId_ShouldFail()
-{
-    var fields = CreateValidFields()
-        .Select(field =>
-            field.Tag == 150
-                ? new FixField(150, "H")
-                : field)
-        .ToList();
+        var result = _mapper.Map(CreateMessage(fields));
 
-    var result = _mapper.Map(CreateMessage(fields));
+        Assert.False(result.Success);
+        Assert.Contains("ExecRefID", result.Error);
+    }
 
-    Assert.False(result.Success);
-    Assert.Contains("ExecRefID", result.Error);
-}
+    [Fact]
+    public void Map_TradeCorrect_WithoutLastQuantityAndPrice_ShouldFail()
+    {
+        var fields = CreateValidFields()
+            .Where(field => field.Tag != 31 && field.Tag != 32)
+            .ToList();
 
-[Fact]
-public void Map_TradeCorrect_WithoutLastQuantityAndPrice_ShouldFail()
-{
-   var fields = CreateValidFields()
-    .Where(field => field.Tag != 31 && field.Tag != 32)
-    .ToList();
+        fields.Add(new FixField(19, "EXEC-ORIGINAL"));
 
-fields.Add(new FixField(19, "EXEC-ORIGINAL"));
+        fields = fields.Select(field => field.Tag == 150 ? new FixField(150, "G") : field).ToList();
 
-fields = fields
-    .Select(field =>
-        field.Tag == 150
-            ? new FixField(150, "G")
-            : field)
-    .ToList();
+        var result = _mapper.Map(CreateMessage(fields));
 
-    var result = _mapper.Map(CreateMessage(fields));
+        Assert.False(result.Success);
+        Assert.Contains("LastQty", result.Error);
+    }
 
-    Assert.False(result.Success);
-    Assert.Contains("LastQty", result.Error);
-}
+    [Fact]
+    public void Map_LastQuantityWithoutLastPrice_ShouldFail()
+    {
+        var fields = CreateValidFields().Where(field => field.Tag != 31).ToList();
 
-[Fact]
-public void Map_LastQuantityWithoutLastPrice_ShouldFail()
-{
-    var fields = CreateValidFields()
-        .Where(field => field.Tag != 31)
-        .ToList();
+        var result = _mapper.Map(CreateMessage(fields));
 
-    var result = _mapper.Map(CreateMessage(fields));
-
-    Assert.False(result.Success);
-    Assert.Contains("must be provided together", result.Error);
-}
-
+        Assert.False(result.Success);
+        Assert.Contains("must be provided together", result.Error);
+    }
 }

@@ -1,4 +1,3 @@
-
 using System.Text;
 
 namespace TradeTrace.Tests.Parsing;
@@ -19,8 +18,7 @@ public static class FixMessageBuilder
             ArgumentException.ThrowIfNullOrWhiteSpace(field);
 
             if (field.Contains(Soh))
-                throw new ArgumentException(
-                    "Fields must not contain SOH delimiters.");
+                throw new ArgumentException("Fields must not contain SOH delimiters.");
         }
 
         // Build the message body. Every field ends with SOH.
@@ -30,9 +28,7 @@ public static class FixMessageBuilder
         // up to (but not including) the "10=" field.
         var bodyLength = Encoding.ASCII.GetByteCount(body);
 
-        var header =
-            $"8=FIX.4.4{Soh}" +
-            $"9={bodyLength}{Soh}";
+        var header = $"8=FIX.4.4{Soh}" + $"9={bodyLength}{Soh}";
 
         // CheckSum covers everything from tag 8
         // through the SOH immediately before tag 10.
@@ -42,7 +38,6 @@ public static class FixMessageBuilder
 
         var checksum = bytes.Sum(b => (int)b) % 256;
 
-        return messageWithoutChecksum +
-               $"10={checksum:D3}{Soh}";
+        return messageWithoutChecksum + $"10={checksum:D3}{Soh}";
     }
 }

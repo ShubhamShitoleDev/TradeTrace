@@ -1,4 +1,3 @@
-
 using System.Globalization;
 using TradeTrace.Core.Models;
 using TradeTrace.Infrastructure.Protocols.Fix.Models;
@@ -13,8 +12,7 @@ public sealed class FixExecutionReportMapper
 
         if (message.MessageType != "8")
         {
-            return FixMappingResult.Fail(
-                "Unsupported FIX message type. Expected 35=8.");
+            return FixMappingResult.Fail("Unsupported FIX message type. Expected 35=8.");
         }
 
         // Required fields
@@ -54,50 +52,55 @@ public sealed class FixExecutionReportMapper
 
         if (!TryMapStatus(statusValue!, out var status))
         {
-            return FixMappingResult.Fail(
-                $"Unsupported FIX OrdStatus (tag 39): {statusValue}");
+            return FixMappingResult.Fail($"Unsupported FIX OrdStatus (tag 39): {statusValue}");
         }
 
         if (!TryMapExecutionType(executionTypeValue!, out var executionType))
         {
             return FixMappingResult.Fail(
-                $"Unsupported FIX ExecType (tag 150): {executionTypeValue}");
+                $"Unsupported FIX ExecType (tag 150): {executionTypeValue}"
+            );
         }
 
-        if (!decimal.TryParse(
+        if (
+            !decimal.TryParse(
                 cumQtyValue,
                 NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
                 CultureInfo.InvariantCulture,
-                out var cumulativeFilledQuantity)
-            || cumulativeFilledQuantity < 0)
+                out var cumulativeFilledQuantity
+            )
+            || cumulativeFilledQuantity < 0
+        )
         {
-            return FixMappingResult.Fail(
-                "Invalid cumulative filled quantity (tag 14).");
+            return FixMappingResult.Fail("Invalid cumulative filled quantity (tag 14).");
         }
 
         decimal? averageFillPrice = null;
 
         if (cumulativeFilledQuantity > 0)
         {
-            if (string.IsNullOrWhiteSpace(avgPxValue)
+            if (
+                string.IsNullOrWhiteSpace(avgPxValue)
                 || !TryParseDecimal(avgPxValue, out var parsedAvgPrice)
-                || parsedAvgPrice <= 0)
+                || parsedAvgPrice <= 0
+            )
             {
                 return FixMappingResult.Fail(
-                    "A valid positive average price (tag 6) is required when cumulative quantity is positive.");
+                    "A valid positive average price (tag 6) is required when cumulative quantity is positive."
+                );
             }
 
             averageFillPrice = parsedAvgPrice;
         }
 
         // ExecRefID is required for Trade Correct and Trade Cancel.
-        if (executionType is ExecutionType.TradeCorrect
-            or ExecutionType.TradeCancel)
+        if (executionType is ExecutionType.TradeCorrect or ExecutionType.TradeCancel)
         {
             if (string.IsNullOrWhiteSpace(execRefId))
             {
                 return FixMappingResult.Fail(
-                    "ExecRefID (tag 19) is required for Trade Correct and Trade Cancel.");
+                    "ExecRefID (tag 19) is required for Trade Correct and Trade Cancel."
+                );
             }
         }
 
@@ -105,7 +108,8 @@ public sealed class FixExecutionReportMapper
         if ((lastQtyValue is null) != (lastPxValue is null))
         {
             return FixMappingResult.Fail(
-                "FIX tags 32 (LastQty) and 31 (LastPx) must be provided together.");
+                "FIX tags 32 (LastQty) and 31 (LastPx) must be provided together."
+            );
         }
 
         decimal? lastQuantity = null;
@@ -113,18 +117,16 @@ public sealed class FixExecutionReportMapper
 
         if (lastQtyValue is not null && lastPxValue is not null)
         {
-            if (!TryParseDecimal(lastQtyValue, out var parsedLastQty)
-                || parsedLastQty <= 0)
+            if (!TryParseDecimal(lastQtyValue, out var parsedLastQty) || parsedLastQty <= 0)
             {
                 return FixMappingResult.Fail(
-                    "Invalid LastQty (tag 32). Expected a positive quantity.");
+                    "Invalid LastQty (tag 32). Expected a positive quantity."
+                );
             }
 
-            if (!TryParseDecimal(lastPxValue, out var parsedLastPx)
-                || parsedLastPx <= 0)
+            if (!TryParseDecimal(lastPxValue, out var parsedLastPx) || parsedLastPx <= 0)
             {
-                return FixMappingResult.Fail(
-                    "Invalid LastPx (tag 31). Expected a positive price.");
+                return FixMappingResult.Fail("Invalid LastPx (tag 31). Expected a positive price.");
             }
 
             lastQuantity = parsedLastQty;
@@ -132,11 +134,14 @@ public sealed class FixExecutionReportMapper
         }
 
         // Trade Correct requires the replacement execution details.
-        if (executionType == ExecutionType.TradeCorrect
-            && (lastQuantity is null || lastPrice is null))
+        if (
+            executionType == ExecutionType.TradeCorrect
+            && (lastQuantity is null || lastPrice is null)
+        )
         {
             return FixMappingResult.Fail(
-                "LastQty (tag 32) and LastPx (tag 31) are required for Trade Correct.");
+                "LastQty (tag 32) and LastPx (tag 31) are required for Trade Correct."
+            );
         }
 
         // Tag 60 = TransactTime.
@@ -147,8 +152,7 @@ public sealed class FixExecutionReportMapper
         {
             if (!TryParseFixTimestamp(transactTimeValue, out occurredAt))
             {
-                return FixMappingResult.Fail(
-                    "Invalid transaction time (tag 60).");
+                return FixMappingResult.Fail("Invalid transaction time (tag 60).");
             }
         }
 
@@ -163,25 +167,23 @@ public sealed class FixExecutionReportMapper
             executionType,
             execRefId,
             lastQuantity,
-            lastPrice);
+            lastPrice
+        );
 
         return FixMappingResult.Ok(orderEvent);
     }
 
-    private static bool TryParseDecimal(
-        string value,
-        out decimal result)
+    private static bool TryParseDecimal(string value, out decimal result)
     {
         return decimal.TryParse(
             value,
             NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
             CultureInfo.InvariantCulture,
-            out result);
+            out result
+        );
     }
 
-    private static bool TryMapStatus(
-        string value,
-        out OrderStatus status)
+    private static bool TryMapStatus(string value, out OrderStatus status)
     {
         status = value switch
         {
@@ -193,15 +195,13 @@ public sealed class FixExecutionReportMapper
             "8" => OrderStatus.Rejected,
             "A" => OrderStatus.PendingNew,
             "C" => OrderStatus.Expired,
-            _ => OrderStatus.Unknown
+            _ => OrderStatus.Unknown,
         };
 
         return status != OrderStatus.Unknown;
     }
 
-    private static bool TryMapExecutionType(
-        string value,
-        out ExecutionType executionType)
+    private static bool TryMapExecutionType(string value, out ExecutionType executionType)
     {
         executionType = value switch
         {
@@ -224,7 +224,7 @@ public sealed class FixExecutionReportMapper
             "G" => ExecutionType.TradeCorrect,
             "H" => ExecutionType.TradeCancel,
             "I" => ExecutionType.OrderStatus,
-            _ => (ExecutionType)(-1)
+            _ => (ExecutionType)(-1),
         };
 
         return (int)executionType != -1;
@@ -235,11 +235,10 @@ public sealed class FixExecutionReportMapper
         int tag,
         bool required,
         out string? value,
-        out string? error)
+        out string? error
+    )
     {
-        var matchingFields = message.Fields
-            .Where(field => field.Tag == tag)
-            .ToList();
+        var matchingFields = message.Fields.Where(field => field.Tag == tag).ToList();
 
         value = null;
         error = null;
@@ -272,22 +271,16 @@ public sealed class FixExecutionReportMapper
         return true;
     }
 
-    private static bool TryParseFixTimestamp(
-        string value,
-        out DateTimeOffset timestamp)
+    private static bool TryParseFixTimestamp(string value, out DateTimeOffset timestamp)
     {
-        string[] formats =
-        [
-            "yyyyMMdd-HH:mm:ss",
-            "yyyyMMdd-HH:mm:ss.FFFFFFF"
-        ];
+        string[] formats = ["yyyyMMdd-HH:mm:ss", "yyyyMMdd-HH:mm:ss.FFFFFFF"];
 
         return DateTimeOffset.TryParseExact(
             value,
             formats,
             CultureInfo.InvariantCulture,
-            DateTimeStyles.AssumeUniversal |
-            DateTimeStyles.AdjustToUniversal,
-            out timestamp);
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+            out timestamp
+        );
     }
 }

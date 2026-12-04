@@ -1,5 +1,4 @@
-﻿
-using TradeTrace.Infrastructure.Protocols.Fix.Models;
+﻿using TradeTrace.Infrastructure.Protocols.Fix.Models;
 
 namespace TradeTrace.Tests;
 
@@ -14,7 +13,7 @@ public class FixMessageTests
             new(11, "ORD001"),
             new(55, "NIFTY"),
             new(54, "1"),
-            new(38, "100")
+            new(38, "100"),
         };
 
         var sendingTime = DateTimeOffset.UtcNow;

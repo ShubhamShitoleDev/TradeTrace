@@ -1,4 +1,3 @@
-
 namespace TradeTrace.Core.Models;
 
 public enum OrderStatus
@@ -11,5 +10,5 @@ public enum OrderStatus
     PendingCancel,
     Canceled,
     Rejected,
-    Expired
+    Expired,
 }

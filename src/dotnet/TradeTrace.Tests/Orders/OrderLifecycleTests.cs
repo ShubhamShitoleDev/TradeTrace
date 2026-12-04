@@ -1,4 +1,3 @@
-
 using TradeTrace.Core.Models;
 using TradeTrace.Core.Services;
 
@@ -6,8 +5,7 @@ namespace TradeTrace.Tests.Orders;
 
 public class OrderLifecycleTests
 {
-    private static readonly DateTimeOffset CreatedAt =
-        new(2026, 11, 29, 9, 15, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset CreatedAt = new(2026, 11, 29, 9, 15, 0, TimeSpan.Zero);
 
     private static Order CreateOrder()
     {
@@ -21,11 +19,11 @@ public class OrderLifecycleTests
             0,
             null,
             CreatedAt,
-            CreatedAt);
+            CreatedAt
+        );
     }
 
-    private static OrderEvent CreatePartialFillEvent(
-        string eventId = "EVT-001")
+    private static OrderEvent CreatePartialFillEvent(string eventId = "EVT-001")
     {
         return new OrderEvent(
             eventId,
@@ -34,7 +32,8 @@ public class OrderLifecycleTests
             CreatedAt.AddSeconds(5),
             40,
             250.50m,
-            null);
+            null
+        );
     }
 
     [Fact]
@@ -46,8 +45,7 @@ public class OrderLifecycleTests
         var result = lifecycle.Apply(orderEvent);
 
         Assert.True(result.Success);
-        Assert.Equal(OrderStatus.PartiallyFilled,
-            lifecycle.CurrentOrder.Status);
+        Assert.Equal(OrderStatus.PartiallyFilled, lifecycle.CurrentOrder.Status);
         Assert.Equal(40, lifecycle.CurrentOrder.FilledQuantity);
         Assert.Single(lifecycle.Events);
     }
@@ -80,7 +78,8 @@ public class OrderLifecycleTests
             CreatedAt.AddSeconds(5),
             40,
             250.50m,
-            null);
+            null
+        );
 
         var result = lifecycle.Apply(invalidEvent);
 
@@ -102,7 +101,8 @@ public class OrderLifecycleTests
             CreatedAt.AddSeconds(5),
             40,
             250.50m,
-            null);
+            null
+        );
 
         var failedResult = lifecycle.Apply(invalidEvent);
 
@@ -113,7 +113,8 @@ public class OrderLifecycleTests
             CreatedAt.AddSeconds(5),
             40,
             250.50m,
-            null);
+            null
+        );
 
         var retryResult = lifecycle.Apply(validEvent);
 
@@ -123,96 +124,91 @@ public class OrderLifecycleTests
         Assert.Equal(40, lifecycle.CurrentOrder.FilledQuantity);
     }
 
-
-[Fact]
-public void Replay_ValidEvents_ShouldRecreateFinalOrder()
-{
-    var initialOrder = CreateOrder();
-
-    var events = new[]
+    [Fact]
+    public void Replay_ValidEvents_ShouldRecreateFinalOrder()
     {
-        new OrderEvent(
-            "EVT-101",
-            "ORD-001",
-            OrderStatus.PartiallyFilled,
-            CreatedAt.AddSeconds(5),
-            40,
-            250.50m,
-            null),
+        var initialOrder = CreateOrder();
 
-        new OrderEvent(
-            "EVT-102",
-            "ORD-001",
-            OrderStatus.PartiallyFilled,
-            CreatedAt.AddSeconds(10),
-            70,
-            251.00m,
-            null),
+        var events = new[]
+        {
+            new OrderEvent(
+                "EVT-101",
+                "ORD-001",
+                OrderStatus.PartiallyFilled,
+                CreatedAt.AddSeconds(5),
+                40,
+                250.50m,
+                null
+            ),
+            new OrderEvent(
+                "EVT-102",
+                "ORD-001",
+                OrderStatus.PartiallyFilled,
+                CreatedAt.AddSeconds(10),
+                70,
+                251.00m,
+                null
+            ),
+            new OrderEvent(
+                "EVT-103",
+                "ORD-001",
+                OrderStatus.Filled,
+                CreatedAt.AddSeconds(15),
+                100,
+                252.00m,
+                null
+            ),
+        };
 
-        new OrderEvent(
-            "EVT-103",
-            "ORD-001",
-            OrderStatus.Filled,
-            CreatedAt.AddSeconds(15),
-            100,
-            252.00m,
-            null)
-    };
+        var result = OrderLifecycle.Replay(initialOrder, events);
 
-    var result = OrderLifecycle.Replay(initialOrder, events);
+        Assert.True(result.Success);
+        Assert.NotNull(result.FinalOrder);
+        Assert.Equal(3, result.ProcessedEventCount);
+        Assert.Equal(OrderStatus.Filled, result.FinalOrder.Status);
+        Assert.Equal(100, result.FinalOrder.FilledQuantity);
+        Assert.Equal(252.00m, result.FinalOrder.AverageFillPrice);
+    }
 
-    Assert.True(result.Success);
-    Assert.NotNull(result.FinalOrder);
-    Assert.Equal(3, result.ProcessedEventCount);
-    Assert.Equal(OrderStatus.Filled, result.FinalOrder.Status);
-    Assert.Equal(100, result.FinalOrder.FilledQuantity);
-    Assert.Equal(252.00m, result.FinalOrder.AverageFillPrice);
-}
-
-[Fact]
-public void Replay_DuplicateEvent_ShouldFail()
-{
-    var initialOrder = CreateOrder();
-    var firstEvent = CreatePartialFillEvent("EVT-201");
-
-    var events = new[]
+    [Fact]
+    public void Replay_DuplicateEvent_ShouldFail()
     {
-        firstEvent,
-        firstEvent
-    };
+        var initialOrder = CreateOrder();
+        var firstEvent = CreatePartialFillEvent("EVT-201");
 
-    var result = OrderLifecycle.Replay(initialOrder, events);
+        var events = new[] { firstEvent, firstEvent };
 
-    Assert.False(result.Success);
-    Assert.Null(result.FinalOrder);
-    Assert.Equal(1, result.ProcessedEventCount);
-    Assert.Contains("Duplicate event", result.Error);
-}
+        var result = OrderLifecycle.Replay(initialOrder, events);
 
-[Fact]
-public void Replay_InvalidEvent_ShouldFailWithoutFinalOrder()
-{
-    var initialOrder = CreateOrder();
+        Assert.False(result.Success);
+        Assert.Null(result.FinalOrder);
+        Assert.Equal(1, result.ProcessedEventCount);
+        Assert.Contains("Duplicate event", result.Error);
+    }
 
-    var events = new[]
+    [Fact]
+    public void Replay_InvalidEvent_ShouldFailWithoutFinalOrder()
     {
-        CreatePartialFillEvent("EVT-301"),
+        var initialOrder = CreateOrder();
 
-        new OrderEvent(
-            "EVT-302",
-            "ORD-001",
-            OrderStatus.Filled,
-            CreatedAt.AddSeconds(10),
-            50,
-            250.50m,
-            null)
-    };
+        var events = new[]
+        {
+            CreatePartialFillEvent("EVT-301"),
+            new OrderEvent(
+                "EVT-302",
+                "ORD-001",
+                OrderStatus.Filled,
+                CreatedAt.AddSeconds(10),
+                50,
+                250.50m,
+                null
+            ),
+        };
 
-    var result = OrderLifecycle.Replay(initialOrder, events);
+        var result = OrderLifecycle.Replay(initialOrder, events);
 
-    Assert.False(result.Success);
-    Assert.Null(result.FinalOrder);
-    Assert.Equal(1, result.ProcessedEventCount);
-}
-
+        Assert.False(result.Success);
+        Assert.Null(result.FinalOrder);
+        Assert.Equal(1, result.ProcessedEventCount);
+    }
 }

@@ -1,4 +1,3 @@
-
 namespace TradeTrace.Infrastructure.Protocols.Fix.Models;
 
 /// <summary>

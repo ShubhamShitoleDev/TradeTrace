@@ -1,7 +1,7 @@
-
 using System.Collections.ObjectModel;
 
 namespace TradeTrace.Infrastructure.Protocols.Fix.Models;
+
 /// <summary>
 /// Represents a parsed FIX message.
 /// Protocol parsing and validation will be handled
@@ -36,7 +36,8 @@ public sealed class FixMessage
         string targetCompId,
         DateTimeOffset sendingTime,
         string checkSum,
-        IEnumerable<FixField> fields)
+        IEnumerable<FixField> fields
+    )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(beginString);
         ArgumentException.ThrowIfNullOrWhiteSpace(messageType);

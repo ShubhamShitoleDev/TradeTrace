@@ -20,5 +20,5 @@ public enum ExecutionType
     Trade,
     TradeCorrect,
     TradeCancel,
-    OrderStatus
+    OrderStatus,
 }

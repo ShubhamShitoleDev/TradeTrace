@@ -1,4 +1,3 @@
-
 namespace TradeTrace.Core.Models;
 
 public sealed class Order
@@ -24,7 +23,8 @@ public sealed class Order
         decimal filledQuantity,
         decimal? averageFillPrice,
         DateTimeOffset createdAt,
-        DateTimeOffset updatedAt)
+        DateTimeOffset updatedAt
+    )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(orderId);
         ArgumentException.ThrowIfNullOrWhiteSpace(clientOrderId);
@@ -40,8 +40,7 @@ public sealed class Order
             throw new ArgumentOutOfRangeException(nameof(averageFillPrice));
 
         if (updatedAt < createdAt)
-            throw new ArgumentException(
-                "UpdatedAt cannot be earlier than CreatedAt.");
+            throw new ArgumentException("UpdatedAt cannot be earlier than CreatedAt.");
 
         OrderId = orderId;
         ClientOrderId = clientOrderId;

@@ -1,4 +1,3 @@
-
 namespace TradeTrace.Core.Models;
 
 public sealed record OrderEvent(

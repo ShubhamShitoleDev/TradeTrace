@@ -1,4 +1,3 @@
-
 using TradeTrace.Core.Models;
 using TradeTrace.Core.Services;
 using Xunit;
@@ -12,14 +11,10 @@ public class ExecutionLedgerTests
     private static ExecutionRecord CreateExecution(
         string executionId,
         decimal quantity,
-        decimal price)
+        decimal price
+    )
     {
-        return new ExecutionRecord(
-            executionId,
-            "ORD-001",
-            quantity,
-            price,
-            DateTimeOffset.UtcNow);
+        return new ExecutionRecord(executionId, "ORD-001", quantity, price, DateTimeOffset.UtcNow);
     }
 
     [Fact]
@@ -85,11 +80,9 @@ public class ExecutionLedgerTests
     [Fact]
     public void CancelExecution_ShouldRecalculateFilledQuantityAndAveragePrice()
     {
-        _ledger.AddExecution(
-            CreateExecution("EXEC-001", 40m, 250m));
+        _ledger.AddExecution(CreateExecution("EXEC-001", 40m, 250m));
 
-        _ledger.AddExecution(
-            CreateExecution("EXEC-002", 60m, 300m));
+        _ledger.AddExecution(CreateExecution("EXEC-002", 60m, 300m));
 
         _ledger.CancelExecution("EXEC-001");
 
@@ -98,88 +91,80 @@ public class ExecutionLedgerTests
         Assert.Equal(2, _ledger.Executions.Count);
     }
 
+    [Fact]
+    public void CorrectExecution_ShouldDeactivateOriginalAndAddReplacement()
+    {
+        _ledger.AddExecution(CreateExecution("EXEC-001", 40m, 250m));
 
-[Fact]
-public void CorrectExecution_ShouldDeactivateOriginalAndAddReplacement()
-{
-    _ledger.AddExecution(
-        CreateExecution("EXEC-001", 40m, 250m));
+        var corrected = CreateExecution("EXEC-003", 45m, 255m);
 
-    var corrected = CreateExecution("EXEC-003", 45m, 255m);
+        var result = _ledger.CorrectExecution("EXEC-001", corrected);
 
-    var result = _ledger.CorrectExecution("EXEC-001", corrected);
+        Assert.True(result);
+        Assert.Equal(2, _ledger.Executions.Count);
+        Assert.False(_ledger.Executions[0].IsActive);
+        Assert.True(_ledger.Executions[1].IsActive);
+        Assert.Equal("EXEC-003", _ledger.Executions[1].ExecutionId);
+    }
 
-    Assert.True(result);
-    Assert.Equal(2, _ledger.Executions.Count);
-    Assert.False(_ledger.Executions[0].IsActive);
-    Assert.True(_ledger.Executions[1].IsActive);
-    Assert.Equal("EXEC-003", _ledger.Executions[1].ExecutionId);
-}
+    [Fact]
+    public void CorrectExecution_ShouldRecalculateQuantityAndAveragePrice()
+    {
+        _ledger.AddExecution(CreateExecution("EXEC-001", 40m, 250m));
 
-[Fact]
-public void CorrectExecution_ShouldRecalculateQuantityAndAveragePrice()
-{
-    _ledger.AddExecution(
-        CreateExecution("EXEC-001", 40m, 250m));
+        _ledger.AddExecution(CreateExecution("EXEC-002", 50m, 260m));
 
-    _ledger.AddExecution(
-        CreateExecution("EXEC-002", 50m, 260m));
+        var corrected = CreateExecution("EXEC-003", 45m, 255m);
 
-    var corrected = CreateExecution("EXEC-003", 45m, 255m);
+        var result = _ledger.CorrectExecution("EXEC-001", corrected);
 
-    var result = _ledger.CorrectExecution("EXEC-001", corrected);
+        Assert.True(result);
+        Assert.Equal(95m, _ledger.TotalFilledQuantity);
 
-    Assert.True(result);
-    Assert.Equal(95m, _ledger.TotalFilledQuantity);
+        var expectedAverage = (45m * 255m + 50m * 260m) / 95m;
 
-    var expectedAverage = (45m * 255m + 50m * 260m) / 95m;
+        Assert.Equal(expectedAverage, _ledger.AverageFillPrice);
+    }
 
-    Assert.Equal(expectedAverage, _ledger.AverageFillPrice);
-}
+    [Fact]
+    public void CorrectExecution_ShouldReturnFalse_WhenOriginalDoesNotExist()
+    {
+        var corrected = CreateExecution("EXEC-002", 45m, 255m);
 
-[Fact]
-public void CorrectExecution_ShouldReturnFalse_WhenOriginalDoesNotExist()
-{
-    var corrected = CreateExecution("EXEC-002", 45m, 255m);
+        var result = _ledger.CorrectExecution("UNKNOWN", corrected);
 
-    var result = _ledger.CorrectExecution("UNKNOWN", corrected);
+        Assert.False(result);
+        Assert.Empty(_ledger.Executions);
+    }
 
-    Assert.False(result);
-    Assert.Empty(_ledger.Executions);
-}
+    [Fact]
+    public void CorrectExecution_ShouldReturnFalse_WhenOriginalIsInactive()
+    {
+        _ledger.AddExecution(CreateExecution("EXEC-001", 40m, 250m));
 
-[Fact]
-public void CorrectExecution_ShouldReturnFalse_WhenOriginalIsInactive()
-{
-    _ledger.AddExecution(
-        CreateExecution("EXEC-001", 40m, 250m));
+        _ledger.CancelExecution("EXEC-001");
 
-    _ledger.CancelExecution("EXEC-001");
+        var corrected = CreateExecution("EXEC-002", 45m, 255m);
 
-    var corrected = CreateExecution("EXEC-002", 45m, 255m);
+        var result = _ledger.CorrectExecution("EXEC-001", corrected);
 
-    var result = _ledger.CorrectExecution("EXEC-001", corrected);
+        Assert.False(result);
+        Assert.Single(_ledger.Executions);
+    }
 
-    Assert.False(result);
-    Assert.Single(_ledger.Executions);
-}
+    [Fact]
+    public void CorrectExecution_ShouldRejectDuplicateExecutionId()
+    {
+        _ledger.AddExecution(CreateExecution("EXEC-001", 40m, 250m));
 
-[Fact]
-public void CorrectExecution_ShouldRejectDuplicateExecutionId()
-{
-    _ledger.AddExecution(
-        CreateExecution("EXEC-001", 40m, 250m));
+        _ledger.AddExecution(CreateExecution("EXEC-002", 50m, 260m));
 
-    _ledger.AddExecution(
-        CreateExecution("EXEC-002", 50m, 260m));
+        var corrected = CreateExecution("EXEC-002", 45m, 255m);
 
-    var corrected = CreateExecution("EXEC-002", 45m, 255m);
+        var result = _ledger.CorrectExecution("EXEC-001", corrected);
 
-    var result = _ledger.CorrectExecution("EXEC-001", corrected);
-
-    Assert.False(result);
-    Assert.Equal(2, _ledger.Executions.Count);
-    Assert.True(_ledger.Executions[0].IsActive);
-}
-
+        Assert.False(result);
+        Assert.Equal(2, _ledger.Executions.Count);
+        Assert.True(_ledger.Executions[0].IsActive);
+    }
 }
