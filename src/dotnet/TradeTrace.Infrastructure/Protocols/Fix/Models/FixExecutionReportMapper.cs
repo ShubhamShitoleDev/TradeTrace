@@ -37,6 +37,15 @@ public sealed class FixExecutionReportMapper
         if (!TryReadField(message, 6, false, out var avgPxValue, out error))
             return FixMappingResult.Fail(error!);
 
+        if (!TryReadField(message, 19, false, out var execRefId, out error))
+            return FixMappingResult.Fail(error!);
+
+        if (!TryReadField(message, 32, false, out var lastQtyValue, out error))
+            return FixMappingResult.Fail(error!);
+
+        if (!TryReadField(message, 31, false, out var lastPxValue, out error))
+            return FixMappingResult.Fail(error!);
+
         if (!TryReadField(message, 60, false, out var transactTimeValue, out error))
             return FixMappingResult.Fail(error!);
 
@@ -71,11 +80,7 @@ public sealed class FixExecutionReportMapper
         if (cumulativeFilledQuantity > 0)
         {
             if (string.IsNullOrWhiteSpace(avgPxValue)
-                || !decimal.TryParse(
-                    avgPxValue,
-                    NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
-                    CultureInfo.InvariantCulture,
-                    out var parsedAvgPrice)
+                || !TryParseDecimal(avgPxValue, out var parsedAvgPrice)
                 || parsedAvgPrice <= 0)
             {
                 return FixMappingResult.Fail(
@@ -83,6 +88,55 @@ public sealed class FixExecutionReportMapper
             }
 
             averageFillPrice = parsedAvgPrice;
+        }
+
+        // ExecRefID is required for Trade Correct and Trade Cancel.
+        if (executionType is ExecutionType.TradeCorrect
+            or ExecutionType.TradeCancel)
+        {
+            if (string.IsNullOrWhiteSpace(execRefId))
+            {
+                return FixMappingResult.Fail(
+                    "ExecRefID (tag 19) is required for Trade Correct and Trade Cancel.");
+            }
+        }
+
+        // LastQty and LastPx must either both be present or both be absent.
+        if ((lastQtyValue is null) != (lastPxValue is null))
+        {
+            return FixMappingResult.Fail(
+                "FIX tags 32 (LastQty) and 31 (LastPx) must be provided together.");
+        }
+
+        decimal? lastQuantity = null;
+        decimal? lastPrice = null;
+
+        if (lastQtyValue is not null && lastPxValue is not null)
+        {
+            if (!TryParseDecimal(lastQtyValue, out var parsedLastQty)
+                || parsedLastQty <= 0)
+            {
+                return FixMappingResult.Fail(
+                    "Invalid LastQty (tag 32). Expected a positive quantity.");
+            }
+
+            if (!TryParseDecimal(lastPxValue, out var parsedLastPx)
+                || parsedLastPx <= 0)
+            {
+                return FixMappingResult.Fail(
+                    "Invalid LastPx (tag 31). Expected a positive price.");
+            }
+
+            lastQuantity = parsedLastQty;
+            lastPrice = parsedLastPx;
+        }
+
+        // Trade Correct requires the replacement execution details.
+        if (executionType == ExecutionType.TradeCorrect
+            && (lastQuantity is null || lastPrice is null))
+        {
+            return FixMappingResult.Fail(
+                "LastQty (tag 32) and LastPx (tag 31) are required for Trade Correct.");
         }
 
         // Tag 60 = TransactTime.
@@ -106,9 +160,23 @@ public sealed class FixExecutionReportMapper
             cumulativeFilledQuantity,
             averageFillPrice,
             reason,
-            executionType);
+            executionType,
+            execRefId,
+            lastQuantity,
+            lastPrice);
 
         return FixMappingResult.Ok(orderEvent);
+    }
+
+    private static bool TryParseDecimal(
+        string value,
+        out decimal result)
+    {
+        return decimal.TryParse(
+            value,
+            NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+            CultureInfo.InvariantCulture,
+            out result);
     }
 
     private static bool TryMapStatus(
