@@ -34,7 +34,7 @@ public class DuplicateFixExecutionTests
             $"Order creation failed: {createBody}"
         );
 
-        // Generate a timestamp safely after order creation
+        // Generate timestamp safely after order creation
         var executionTime = DateTime.UtcNow.AddMinutes(1);
 
         var fixTimestamp = executionTime.ToString(
@@ -42,9 +42,9 @@ public class DuplicateFixExecutionTests
             CultureInfo.InvariantCulture
         );
 
-        // Build FIX Execution Report
         const char soh = '\u0001';
 
+        // Build FIX Execution Report
         var body =
             $"35=8{soh}"
             + $"34=1{soh}"
@@ -81,7 +81,7 @@ public class DuplicateFixExecutionTests
 
         var firstBody = await firstResponse.Content.ReadAsStringAsync();
 
-        // Send the exact same execution again
+        // Send exact same FIX message again
         var secondResponse = await client.PostAsJsonAsync("/api/fix/execution-reports", request);
 
         var secondBody = await secondResponse.Content.ReadAsStringAsync();
@@ -101,7 +101,32 @@ public class DuplicateFixExecutionTests
             $"First FIX execution failed: {firstBody}"
         );
 
-        // Assert duplicate execution is rejected
+        // Same session sequence number must be rejected
         Assert.Equal(HttpStatusCode.Conflict, secondResponse.StatusCode);
+
+        // Send same ExecID with a new FIX session sequence number
+        var duplicateBody = body.Replace($"34=1{soh}", $"34=2{soh}", StringComparison.Ordinal);
+
+        var duplicateMessageWithoutChecksum = header + duplicateBody;
+
+        var duplicateChecksum =
+            Encoding.ASCII.GetBytes(duplicateMessageWithoutChecksum).Sum(value => (int)value) % 256;
+
+        var duplicateRawMessage =
+            duplicateMessageWithoutChecksum + $"10={duplicateChecksum:000}\u0001";
+
+        var executionDuplicateResponse = await client.PostAsJsonAsync(
+            "/api/fix/execution-reports",
+            new { RawMessage = duplicateRawMessage }
+        );
+
+        var executionDuplicateBody = await executionDuplicateResponse.Content.ReadAsStringAsync();
+
+        Console.WriteLine("========== EXECUTION DUPLICATE ==========");
+        Console.WriteLine($"Status: {executionDuplicateResponse.StatusCode}");
+        Console.WriteLine($"Response: {executionDuplicateBody}");
+
+        // Same ExecID with a new sequence number must be rejected
+        Assert.Equal(HttpStatusCode.BadRequest, executionDuplicateResponse.StatusCode);
     }
 }
