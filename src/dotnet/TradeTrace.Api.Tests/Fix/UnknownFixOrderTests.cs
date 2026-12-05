@@ -44,7 +44,13 @@ public class UnknownFixOrderTests
         // Act
         var response = await client.PostAsJsonAsync("/api/fix/execution-reports", request);
 
-        // Assert
+        // Assert first request
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+
+        // Retry the exact same FIX message.
+        var retryResponse = await client.PostAsJsonAsync("/api/fix/execution-reports", request);
+
+        // The session sequence was already consumed by the first request.
+        Assert.Equal(HttpStatusCode.Conflict, retryResponse.StatusCode);
     }
 }
