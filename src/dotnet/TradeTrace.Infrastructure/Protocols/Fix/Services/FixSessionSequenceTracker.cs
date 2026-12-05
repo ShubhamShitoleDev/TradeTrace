@@ -1,4 +1,3 @@
-
 using System.Collections.Concurrent;
 using TradeTrace.Infrastructure.Protocols.Fix.Models;
 
@@ -8,7 +7,7 @@ public enum FixSequenceStatus
 {
     Accepted,
     GapDetected,
-    DuplicateOrOutOfOrder
+    DuplicateOrOutOfOrder,
 }
 
 public sealed record FixSequenceCheckResult(
@@ -30,15 +29,18 @@ public sealed class FixSessionSequenceTracker
     {
         ArgumentNullException.ThrowIfNull(message);
 
-        var key = new SessionKey(
-            message.SenderCompId,
-            message.TargetCompId
-        );
+        if (message.SequenceNumber <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(message.SequenceNumber),
+                message.SequenceNumber,
+                "FIX sequence number must be greater than zero."
+            );
+        }
 
-        var session = _sessions.GetOrAdd(
-            key,
-            _ => new SessionState()
-        );
+        var key = new SessionKey(message.SenderCompId, message.TargetCompId);
+
+        var session = _sessions.GetOrAdd(key, _ => new SessionState());
 
         lock (session.SyncRoot)
         {
@@ -79,10 +81,7 @@ public sealed class FixSessionSequenceTracker
         }
     }
 
-    private readonly record struct SessionKey(
-        string SenderCompId,
-        string TargetCompId
-    );
+    private readonly record struct SessionKey(string SenderCompId, string TargetCompId);
 
     private sealed class SessionState
     {
@@ -91,4 +90,3 @@ public sealed class FixSessionSequenceTracker
         public int NextExpectedSequenceNumber { get; set; } = 1;
     }
 }
-
