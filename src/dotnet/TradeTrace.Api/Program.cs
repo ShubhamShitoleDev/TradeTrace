@@ -5,6 +5,7 @@ using TradeTrace.Core.Models;
 using TradeTrace.Core.Services;
 using TradeTrace.Infrastructure.Parsing;
 using TradeTrace.Infrastructure.Protocols.Fix.Mapping;
+using TradeTrace.Infrastructure.Protocols.Fix.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -15,6 +16,7 @@ builder.Services.AddSingleton<FixExecutionReportMapper>();
 builder.Services.AddSingleton<AnomalyDetectionService>();
 builder.Services.AddSingleton<AnomalyRegistry>();
 builder.Services.AddSingleton<OrderInvestigationService>();
+builder.Services.AddSingleton<FixSessionSequenceTracker>();
 
 // JSON enum values will be serialized as strings.
 builder.Services.ConfigureHttpJsonOptions(options =>
@@ -166,13 +168,15 @@ app.MapPost(
     .WithSummary("Process a FIX execution report");
 
 // Process raw FIX Execution Report.
+
 app.MapPost(
         "/api/fix/execution-reports",
         (
             RawFixExecutionReportRequest request,
             FixParser parser,
             FixExecutionReportMapper mapper,
-            OrderProcessorStore store
+            OrderProcessorStore store,
+            FixSessionSequenceTracker sequenceTracker
         ) =>
         {
             if (string.IsNullOrWhiteSpace(request.RawMessage))
@@ -188,8 +192,27 @@ app.MapPost(
                 return Results.BadRequest(new { Error = parseResult.Error });
             }
 
-            // Step 2: Map FIX Execution Report to OrderEvent.
-            var mappingResult = mapper.Map(parseResult.Message);
+            var fixMessage = parseResult.Message;
+
+            // Step 2: Validate FIX session sequence.
+            var sequenceResult = sequenceTracker.Check(fixMessage);
+
+            if (!sequenceResult.IsAccepted)
+            {
+                return Results.Conflict(
+                    new
+                    {
+                        Error = sequenceResult.Status.ToString(),
+                        ExpectedSequenceNumber = sequenceResult.ExpectedSequenceNumber,
+                        ReceivedSequenceNumber = sequenceResult.ReceivedSequenceNumber,
+                        MissingFrom = sequenceResult.MissingFrom,
+                        MissingTo = sequenceResult.MissingTo,
+                    }
+                );
+            }
+
+            // Step 3: Map FIX Execution Report to OrderEvent.
+            var mappingResult = mapper.Map(fixMessage);
 
             if (!mappingResult.Success || mappingResult.OrderEvent is null)
             {
@@ -198,7 +221,7 @@ app.MapPost(
 
             var orderEvent = mappingResult.OrderEvent;
 
-            // Step 3: Find the order processor.
+            // Step 4: Find the order processor.
             if (!store.TryGet(orderEvent.OrderId, out var processor) || processor is null)
             {
                 return Results.NotFound(
@@ -206,7 +229,7 @@ app.MapPost(
                 );
             }
 
-            // Step 4: Reconcile execution.
+            // Step 5: Reconcile execution.
             var result = processor.Process(orderEvent);
 
             if (!result.Success)
@@ -214,11 +237,15 @@ app.MapPost(
                 return Results.BadRequest(new { Error = result.Error });
             }
 
-            // Step 5: Return updated order and execution ledger.
+            // Step 6: Return updated order, ledger and sequence details.
             return Results.Ok(
                 new
                 {
                     Message = "FIX Execution Report processed successfully.",
+
+                    SequenceStatus = sequenceResult.Status.ToString(),
+                    SequenceNumber = sequenceResult.ReceivedSequenceNumber,
+
                     Order = processor.Lifecycle.CurrentOrder,
                     Executions = processor.Ledger.Executions,
                     TotalFilledQuantity = processor.Ledger.TotalFilledQuantity,

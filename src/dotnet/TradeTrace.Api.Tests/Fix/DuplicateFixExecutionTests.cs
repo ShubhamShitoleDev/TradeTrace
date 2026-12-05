@@ -9,7 +9,7 @@ namespace TradeTrace.Api.Tests.Fix;
 public class DuplicateFixExecutionTests
 {
     [Fact]
-    public async Task ProcessDuplicateFixExecution_ShouldReturnBadRequest()
+    public async Task ProcessDuplicateFixMessage_ShouldReturnConflict()
     {
         // Arrange
         await using var factory = new WebApplicationFactory<Program>();
@@ -102,6 +102,6 @@ public class DuplicateFixExecutionTests
         );
 
         // Assert duplicate execution is rejected
-        Assert.Equal(HttpStatusCode.BadRequest, secondResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, secondResponse.StatusCode);
     }
 }
