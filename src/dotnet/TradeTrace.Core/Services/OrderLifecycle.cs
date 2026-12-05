@@ -7,11 +7,16 @@ public sealed class OrderLifecycle
     private readonly OrderStateMachine _stateMachine = new();
 
     private readonly List<OrderEvent> _events = [];
+
+    private readonly List<OrderEventSnapshot> _eventSnapshots = [];
+
     private readonly HashSet<string> _processedEventIds = new(StringComparer.Ordinal);
 
     public Order CurrentOrder { get; private set; }
 
     public IReadOnlyList<OrderEvent> Events => _events.AsReadOnly();
+
+    public IReadOnlyList<OrderEventSnapshot> EventSnapshots => _eventSnapshots.AsReadOnly();
 
     public OrderLifecycle(Order initialOrder)
     {
@@ -25,6 +30,7 @@ public sealed class OrderLifecycle
         var snapshot = new OrderLifecycle(CurrentOrder);
 
         snapshot._events.AddRange(_events);
+        snapshot._eventSnapshots.AddRange(_eventSnapshots);
         snapshot._processedEventIds.UnionWith(_processedEventIds);
 
         return snapshot;
@@ -57,13 +63,11 @@ public sealed class OrderLifecycle
     {
         ArgumentNullException.ThrowIfNull(orderEvent);
 
-        // Step 1: Check whether this event was already processed.
         if (_processedEventIds.Contains(orderEvent.EventId))
         {
             return OrderTransitionResult.Fail($"Duplicate event detected: {orderEvent.EventId}");
         }
 
-        // Step 2: Validate and apply the event.
         var result = _stateMachine.Apply(CurrentOrder, orderEvent);
 
         if (!result.Success || result.UpdatedOrder is null)
@@ -71,11 +75,9 @@ public sealed class OrderLifecycle
             return result;
         }
 
-        // Step 3: Update order and save event only after success.
         CurrentOrder = result.UpdatedOrder;
 
-        _events.Add(orderEvent);
-        _processedEventIds.Add(orderEvent.EventId);
+        SaveAcceptedEvent(orderEvent);
 
         return OrderTransitionResult.Ok(CurrentOrder);
     }
@@ -92,13 +94,23 @@ public sealed class OrderLifecycle
         var result = _stateMachine.ApplyExecutionReconciliation(CurrentOrder, orderEvent);
 
         if (!result.Success || result.UpdatedOrder is null)
+        {
             return result;
+        }
 
         CurrentOrder = result.UpdatedOrder;
 
-        _events.Add(orderEvent);
-        _processedEventIds.Add(orderEvent.EventId);
+        SaveAcceptedEvent(orderEvent);
 
         return OrderTransitionResult.Ok(CurrentOrder);
+    }
+
+    private void SaveAcceptedEvent(OrderEvent orderEvent)
+    {
+        _events.Add(orderEvent);
+
+        _processedEventIds.Add(orderEvent.EventId);
+
+        _eventSnapshots.Add(new OrderEventSnapshot(orderEvent, CurrentOrder));
     }
 }

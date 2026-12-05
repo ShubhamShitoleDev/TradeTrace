@@ -211,4 +211,69 @@ public class OrderLifecycleTests
         Assert.Null(result.FinalOrder);
         Assert.Equal(1, result.ProcessedEventCount);
     }
+
+    [Fact]
+    public void Apply_ValidEvent_ShouldCaptureResultingOrderSnapshot()
+    {
+        var lifecycle = new OrderLifecycle(CreateOrder());
+        var orderEvent = CreatePartialFillEvent();
+
+        var result = lifecycle.Apply(orderEvent);
+
+        Assert.True(result.Success);
+        Assert.Single(lifecycle.EventSnapshots);
+
+        var snapshot = lifecycle.EventSnapshots[0];
+
+        Assert.Equal("EVT-001", snapshot.Event.EventId);
+        Assert.Equal(OrderStatus.PartiallyFilled, snapshot.ResultingOrder.Status);
+        Assert.Equal(40, snapshot.ResultingOrder.FilledQuantity);
+    }
+
+    [Fact]
+    public void ApplyExecutionReconciliation_ShouldCaptureResultingOrderSnapshot()
+    {
+        var lifecycle = new OrderLifecycle(CreateOrder());
+
+        var orderEvent = new OrderEvent(
+            "EXEC-001",
+            "ORD-001",
+            OrderStatus.Unknown,
+            CreatedAt.AddSeconds(5),
+            40,
+            250.50m,
+            null,
+            ExecutionType.Trade,
+            null,
+            40,
+            250.50m
+        );
+
+        var result = lifecycle.ApplyExecutionReconciliation(orderEvent);
+
+        Assert.True(result.Success);
+        Assert.Single(lifecycle.EventSnapshots);
+
+        var snapshot = lifecycle.EventSnapshots[0];
+
+        Assert.Equal(OrderStatus.PartiallyFilled, snapshot.ResultingOrder.Status);
+        Assert.Equal(40, snapshot.ResultingOrder.FilledQuantity);
+    }
+
+    [Fact]
+    public void CreateSnapshot_ShouldPreserveHistoricalEventSnapshots()
+    {
+        var lifecycle = new OrderLifecycle(CreateOrder());
+
+        lifecycle.Apply(CreatePartialFillEvent());
+
+        var snapshot = lifecycle.CreateSnapshot();
+
+        Assert.Single(snapshot.Events);
+        Assert.Single(snapshot.EventSnapshots);
+
+        Assert.Equal(lifecycle.EventSnapshots[0], snapshot.EventSnapshots[0]);
+
+        Assert.Equal(OrderStatus.PartiallyFilled, snapshot.EventSnapshots[0].ResultingOrder.Status);
+    }
 }
