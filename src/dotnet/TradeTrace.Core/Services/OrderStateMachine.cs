@@ -172,7 +172,13 @@ public sealed class OrderStateMachine
 
         OrderStatus reconciledStatus;
 
-        if (filledQuantity == 0)
+        // Preserve PendingCancel while the order is not fully filled.
+        // A full execution completes the order, so Filled takes precedence.
+        if (order.Status == OrderStatus.PendingCancel && filledQuantity < order.Quantity)
+        {
+            reconciledStatus = OrderStatus.PendingCancel;
+        }
+        else if (filledQuantity == 0)
         {
             reconciledStatus = OrderStatus.New;
 

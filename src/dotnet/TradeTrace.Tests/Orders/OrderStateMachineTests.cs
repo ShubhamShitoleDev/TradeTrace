@@ -52,7 +52,6 @@ public class OrderStateMachineTests
         Assert.Equal(40, result.UpdatedOrder.FilledQuantity);
         Assert.Equal(250.50m, result.UpdatedOrder.AverageFillPrice);
 
-        // Original order should remain unchanged.
         Assert.Equal(OrderStatus.New, order.Status);
         Assert.Equal(0, order.FilledQuantity);
     }
@@ -166,5 +165,77 @@ public class OrderStateMachineTests
         Assert.False(result.Success);
         Assert.Null(result.UpdatedOrder);
         Assert.Contains("partial quantity", result.Error);
+    }
+
+    [Fact]
+    public void ApplyExecutionReconciliation_PendingCancelWithZeroFill_ShouldPreservePendingCancel()
+    {
+        var order = CreateOrder(OrderStatus.PendingCancel, 40, 250.50m);
+
+        var orderEvent = new OrderEvent(
+            "EVT-007",
+            "ORD-001",
+            OrderStatus.New,
+            CreatedAt.AddSeconds(10),
+            0,
+            null,
+            null
+        );
+
+        var result = _stateMachine.ApplyExecutionReconciliation(order, orderEvent);
+
+        Assert.True(result.Success, result.Error);
+        Assert.NotNull(result.UpdatedOrder);
+        Assert.Equal(OrderStatus.PendingCancel, result.UpdatedOrder.Status);
+        Assert.Equal(0, result.UpdatedOrder.FilledQuantity);
+        Assert.Null(result.UpdatedOrder.AverageFillPrice);
+    }
+
+    [Fact]
+    public void ApplyExecutionReconciliation_PendingCancelWithPartialFill_ShouldPreservePendingCancel()
+    {
+        var order = CreateOrder(OrderStatus.PendingCancel, 40, 250.50m);
+
+        var orderEvent = new OrderEvent(
+            "EVT-008",
+            "ORD-001",
+            OrderStatus.PartiallyFilled,
+            CreatedAt.AddSeconds(10),
+            45,
+            255.00m,
+            null
+        );
+
+        var result = _stateMachine.ApplyExecutionReconciliation(order, orderEvent);
+
+        Assert.True(result.Success, result.Error);
+        Assert.NotNull(result.UpdatedOrder);
+        Assert.Equal(OrderStatus.PendingCancel, result.UpdatedOrder.Status);
+        Assert.Equal(45, result.UpdatedOrder.FilledQuantity);
+        Assert.Equal(255.00m, result.UpdatedOrder.AverageFillPrice);
+    }
+
+    [Fact]
+    public void ApplyExecutionReconciliation_PendingCancelWithFullFill_ShouldBecomeFilled()
+    {
+        var order = CreateOrder(OrderStatus.PendingCancel, 40, 250.50m);
+
+        var orderEvent = new OrderEvent(
+            "EVT-009",
+            "ORD-001",
+            OrderStatus.Filled,
+            CreatedAt.AddSeconds(10),
+            100,
+            252.00m,
+            null
+        );
+
+        var result = _stateMachine.ApplyExecutionReconciliation(order, orderEvent);
+
+        Assert.True(result.Success, result.Error);
+        Assert.NotNull(result.UpdatedOrder);
+        Assert.Equal(OrderStatus.Filled, result.UpdatedOrder.Status);
+        Assert.Equal(100, result.UpdatedOrder.FilledQuantity);
+        Assert.Equal(252.00m, result.UpdatedOrder.AverageFillPrice);
     }
 }
