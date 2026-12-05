@@ -1,0 +1,6 @@
+@TradeTrace.Api_HostAddress = http://localhost:5249
+
+GET {{TradeTrace.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

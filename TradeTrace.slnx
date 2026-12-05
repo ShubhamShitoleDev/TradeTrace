@@ -1,6 +1,8 @@
 <Solution>
   <Folder Name="/src/" />
   <Folder Name="/src/dotnet/">
+    <Project Path="src/dotnet/TradeTrace.Api.Tests/TradeTrace.Api.Tests.csproj" />
+    <Project Path="src/dotnet/TradeTrace.Api/TradeTrace.Api.csproj" />
     <Project Path="src/dotnet/TradeTrace.Core/TradeTrace.Core.csproj" />
     <Project Path="src/dotnet/TradeTrace.Infrastructure/TradeTrace.Infrastructure.csproj" />
     <Project Path="src/dotnet/TradeTrace.Tests/TradeTrace.Tests.csproj" />
