@@ -5,6 +5,7 @@ namespace TradeTrace.Core.Services;
 public sealed class ExecutionReconciliationProcessor
 {
     private readonly decimal _averagePriceTolerance;
+    private readonly object _syncRoot = new();
 
     public ExecutionLedger Ledger { get; private set; }
 
@@ -28,7 +29,35 @@ public sealed class ExecutionReconciliationProcessor
         Lifecycle = new OrderLifecycle(initialOrder);
     }
 
+    public (
+        Order Order,
+        IReadOnlyList<ExecutionRecord> Executions,
+        decimal TotalFilledQuantity,
+        decimal? AverageFillPrice,
+        OrderLifecycle Lifecycle
+    ) GetSnapshot()
+    {
+        lock (_syncRoot)
+        {
+            return (
+                Lifecycle.CurrentOrder,
+                Ledger.Executions.ToList().AsReadOnly(),
+                Ledger.TotalFilledQuantity,
+                Ledger.AverageFillPrice,
+                Lifecycle.CreateSnapshot()
+            );
+        }
+    }
+
     public OrderTransitionResult Process(OrderEvent orderEvent)
+    {
+        lock (_syncRoot)
+        {
+            return ProcessCore(orderEvent);
+        }
+    }
+
+    private OrderTransitionResult ProcessCore(OrderEvent orderEvent)
     {
         ArgumentNullException.ThrowIfNull(orderEvent);
 

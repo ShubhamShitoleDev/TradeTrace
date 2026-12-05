@@ -104,7 +104,9 @@ app.MapGet("/api/orders/{orderId}", (string orderId, OrderProcessorStore store) 
             return Results.NotFound(new { Error = $"Order {orderId} was not found." });
         }
 
-        return Results.Ok(processor.Lifecycle.CurrentOrder);
+        var snapshot = processor.GetSnapshot();
+
+        return Results.Ok(snapshot.Order);
     })
     .WithTags("Orders")
     .WithSummary("Get order details");
@@ -152,14 +154,16 @@ app.MapPost(
                 return Results.BadRequest(new { Error = result.Error });
             }
 
+            var snapshot = processor.GetSnapshot();
+
             return Results.Ok(
                 new
                 {
                     Message = "Execution reconciled successfully.",
-                    Order = processor.Lifecycle.CurrentOrder,
-                    Executions = processor.Ledger.Executions,
-                    TotalFilledQuantity = processor.Ledger.TotalFilledQuantity,
-                    AverageFillPrice = processor.Ledger.AverageFillPrice,
+                    Order = snapshot.Order,
+                    Executions = snapshot.Executions,
+                    TotalFilledQuantity = snapshot.TotalFilledQuantity,
+                    AverageFillPrice = snapshot.AverageFillPrice,
                 }
             );
         }
@@ -168,7 +172,6 @@ app.MapPost(
     .WithSummary("Process a FIX execution report");
 
 // Process raw FIX Execution Report.
-
 app.MapPost(
         "/api/fix/execution-reports",
         (
@@ -237,6 +240,8 @@ app.MapPost(
                 return Results.BadRequest(new { Error = result.Error });
             }
 
+            var snapshot = processor.GetSnapshot();
+
             // Step 6: Return updated order, ledger and sequence details.
             return Results.Ok(
                 new
@@ -246,10 +251,10 @@ app.MapPost(
                     SequenceStatus = sequenceResult.Status.ToString(),
                     SequenceNumber = sequenceResult.ReceivedSequenceNumber,
 
-                    Order = processor.Lifecycle.CurrentOrder,
-                    Executions = processor.Ledger.Executions,
-                    TotalFilledQuantity = processor.Ledger.TotalFilledQuantity,
-                    AverageFillPrice = processor.Ledger.AverageFillPrice,
+                    Order = snapshot.Order,
+                    Executions = snapshot.Executions,
+                    TotalFilledQuantity = snapshot.TotalFilledQuantity,
+                    AverageFillPrice = snapshot.AverageFillPrice,
                 }
             );
         }
@@ -265,12 +270,13 @@ app.MapGet("/api/orders/{orderId}/executions", (string orderId, OrderProcessorSt
             return Results.NotFound(new { Error = $"Order {orderId} was not found." });
         }
 
-        return Results.Ok(processor.Ledger.Executions);
+        var snapshot = processor.GetSnapshot();
+
+        return Results.Ok(snapshot.Executions);
     })
     .WithTags("Executions")
     .WithSummary("Get execution history");
 
-// Get order investigation report.
 // Get order investigation report.
 app.MapGet(
         "/api/orders/{orderId}/investigation",
@@ -285,7 +291,9 @@ app.MapGet(
                 return Results.NotFound(new { Error = $"Order {orderId} was not found." });
             }
 
-            var report = investigationService.CreateReport(processor.Lifecycle);
+            var snapshot = processor.GetSnapshot();
+
+            var report = investigationService.CreateReport(snapshot.Lifecycle);
 
             return Results.Ok(report);
         }

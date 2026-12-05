@@ -462,4 +462,89 @@ public class ExecutionReconciliationProcessorTests
         Assert.Equal(100m, processor.Ledger.TotalFilledQuantity);
         Assert.Equal(251.10m, processor.Ledger.AverageFillPrice);
     }
+
+    [Fact]
+    public void Process_ConcurrentDuplicateEvents_ShouldProcessOnlyOnce()
+    {
+        var processor = new ExecutionReconciliationProcessor(CreateOrder());
+        var tradeEvent = CreateTradeEvent();
+
+        const int concurrentCalls = 20;
+
+        var results = new OrderTransitionResult[concurrentCalls];
+
+        Parallel.For(0, concurrentCalls, index =>
+        {
+            results[index] = processor.Process(tradeEvent);
+        });
+
+        var successfulResults = results.Where(result => result.Success).ToList();
+        var failedResults = results.Where(result => !result.Success).ToList();
+
+        Assert.Single(successfulResults);
+        Assert.Equal(concurrentCalls - 1, failedResults.Count);
+
+        Assert.All(failedResults, result => Assert.Contains("Duplicate event", result.Error));
+
+        Assert.Single(processor.Ledger.Executions);
+        Assert.Single(processor.Lifecycle.Events);
+
+        Assert.Equal(40m, processor.Ledger.TotalFilledQuantity);
+        Assert.Equal(40m, processor.Lifecycle.CurrentOrder.FilledQuantity);
+    }
+
+    [Fact]
+    public void GetSnapshot_ConcurrentWithProcess_ShouldReturnConsistentState()
+    {
+        var processor = new ExecutionReconciliationProcessor(CreateOrder());
+
+        const int concurrentCalls = 20;
+        const int snapshotsPerReader = 100;
+
+        var snapshots = new (
+            decimal OrderFilledQuantity,
+            decimal TotalFilledQuantity,
+            decimal LifecycleFilledQuantity,
+            int ExecutionCount,
+            int LifecycleEventCount
+        )[concurrentCalls * snapshotsPerReader];
+
+        Parallel.For(0, concurrentCalls, index =>
+        {
+            if (index == 0)
+            {
+                var result = processor.Process(CreateTradeEvent());
+
+                Assert.True(result.Success, result.Error);
+                return;
+            }
+
+            for (var i = 0; i < snapshotsPerReader; i++)
+            {
+                var snapshot = processor.GetSnapshot();
+
+                snapshots[(index - 1) * snapshotsPerReader + i] = (
+                    snapshot.Order.FilledQuantity,
+                    snapshot.TotalFilledQuantity,
+                    snapshot.Lifecycle.CurrentOrder.FilledQuantity,
+                    snapshot.Executions.Count,
+                    snapshot.Lifecycle.Events.Count
+                );
+            }
+        });
+
+        Assert.All(snapshots, snapshot =>
+        {
+            Assert.Equal(snapshot.OrderFilledQuantity, snapshot.TotalFilledQuantity);
+            Assert.Equal(snapshot.OrderFilledQuantity, snapshot.LifecycleFilledQuantity);
+            Assert.Equal(snapshot.ExecutionCount, snapshot.LifecycleEventCount);
+        });
+
+        var finalSnapshot = processor.GetSnapshot();
+
+        Assert.Equal(40m, finalSnapshot.Order.FilledQuantity);
+        Assert.Equal(40m, finalSnapshot.TotalFilledQuantity);
+        Assert.Single(finalSnapshot.Executions);
+        Assert.Single(finalSnapshot.Lifecycle.Events);
+    }
 }
