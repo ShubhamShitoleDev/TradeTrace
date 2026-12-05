@@ -44,6 +44,31 @@ public class ExecutionReconciliationProcessorTests
         );
     }
 
+    private static ExecutionReconciliationProcessor CreatePendingCancelProcessor()
+    {
+        var processor = new ExecutionReconciliationProcessor(CreateOrder());
+
+        var tradeResult = processor.Process(CreateTradeEvent());
+
+        Assert.True(tradeResult.Success, tradeResult.Error);
+
+        var pendingCancelEvent = new OrderEvent(
+            "ORDER-CANCEL-REQUEST-001",
+            "ORD-001",
+            OrderStatus.PendingCancel,
+            CreatedAt.AddMinutes(1).AddSeconds(30),
+            40m,
+            250.50m,
+            null
+        );
+
+        var cancelRequestResult = processor.Lifecycle.Apply(pendingCancelEvent);
+
+        Assert.True(cancelRequestResult.Success, cancelRequestResult.Error);
+
+        return processor;
+    }
+
     private static OrderEvent CreateCancelEvent(
         string eventId = "CANCEL-001",
         string referenceId = "EXEC-001"
@@ -370,5 +395,71 @@ public class ExecutionReconciliationProcessorTests
 
         Assert.Equal(50m, processor.Lifecycle.CurrentOrder.FilledQuantity);
         Assert.Equal(112m, processor.Lifecycle.CurrentOrder.AverageFillPrice);
+    }
+
+    [Fact]
+    public void Process_TradeCancelWhilePendingCancel_ShouldPreservePendingCancel()
+    {
+        var processor = CreatePendingCancelProcessor();
+
+        var cancelResult = processor.Process(CreateCancelEvent());
+
+        Assert.True(cancelResult.Success, cancelResult.Error);
+
+        Assert.Equal(OrderStatus.PendingCancel, processor.Lifecycle.CurrentOrder.Status);
+        Assert.Equal(0m, processor.Lifecycle.CurrentOrder.FilledQuantity);
+        Assert.Null(processor.Lifecycle.CurrentOrder.AverageFillPrice);
+
+        Assert.Equal(0m, processor.Ledger.TotalFilledQuantity);
+        Assert.Null(processor.Ledger.AverageFillPrice);
+
+        Assert.False(processor.Ledger.Executions.Single().IsActive);
+    }
+
+    [Fact]
+    public void Process_TradeCorrectWhilePendingCancel_ShouldPreservePendingCancel()
+    {
+        var processor = CreatePendingCancelProcessor();
+
+        var correctionResult = processor.Process(CreateCorrectEvent());
+
+        Assert.True(correctionResult.Success, correctionResult.Error);
+
+        Assert.Equal(OrderStatus.PendingCancel, processor.Lifecycle.CurrentOrder.Status);
+        Assert.Equal(45m, processor.Lifecycle.CurrentOrder.FilledQuantity);
+        Assert.Equal(255m, processor.Lifecycle.CurrentOrder.AverageFillPrice);
+
+        Assert.Equal(45m, processor.Ledger.TotalFilledQuantity);
+        Assert.Equal(255m, processor.Ledger.AverageFillPrice);
+
+        var executions = processor.Ledger.Executions;
+
+        Assert.Equal(2, executions.Count);
+        Assert.False(executions.Single(e => e.ExecutionId == "EXEC-001").IsActive);
+        Assert.True(executions.Single(e => e.ExecutionId == "EXEC-002").IsActive);
+    }
+
+    [Fact]
+    public void Process_FullFillWhilePendingCancel_ShouldBecomeFilled()
+    {
+        var processor = CreatePendingCancelProcessor();
+
+        var finalTrade = CreateTradeEvent(eventId: "EXEC-002", quantity: 60m, price: 251.50m) with
+        {
+            CumulativeFilledQuantity = 100m,
+            AverageFillPrice = 251.10m,
+            OccurredAt = CreatedAt.AddMinutes(3),
+        };
+
+        var result = processor.Process(finalTrade);
+
+        Assert.True(result.Success, result.Error);
+
+        Assert.Equal(OrderStatus.Filled, processor.Lifecycle.CurrentOrder.Status);
+        Assert.Equal(100m, processor.Lifecycle.CurrentOrder.FilledQuantity);
+        Assert.Equal(251.10m, processor.Lifecycle.CurrentOrder.AverageFillPrice);
+
+        Assert.Equal(100m, processor.Ledger.TotalFilledQuantity);
+        Assert.Equal(251.10m, processor.Ledger.AverageFillPrice);
     }
 }
