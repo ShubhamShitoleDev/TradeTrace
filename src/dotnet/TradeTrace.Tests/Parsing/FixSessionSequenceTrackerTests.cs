@@ -1,4 +1,4 @@
-
+using System.Collections.Concurrent;
 using TradeTrace.Infrastructure.Protocols.Fix.Models;
 using TradeTrace.Infrastructure.Protocols.Fix.Services;
 
@@ -42,10 +42,7 @@ public class FixSessionSequenceTrackerTests
 
         var result = _tracker.Check(CreateMessage(1));
 
-        Assert.Equal(
-            FixSequenceStatus.DuplicateOrOutOfOrder,
-            result.Status
-        );
+        Assert.Equal(FixSequenceStatus.DuplicateOrOutOfOrder, result.Status);
 
         Assert.Equal(3, result.ExpectedSequenceNumber);
     }
@@ -53,16 +50,76 @@ public class FixSessionSequenceTrackerTests
     [Fact]
     public void Check_DifferentSessions_ShouldMaintainIndependentSequences()
     {
-        var firstSession = _tracker.Check(
-            CreateMessage(1, "SENDER-A", "TARGET")
-        );
+        var firstSession = _tracker.Check(CreateMessage(1, "SENDER-A", "TARGET"));
 
-        var secondSession = _tracker.Check(
-            CreateMessage(1, "SENDER-B", "TARGET")
-        );
+        var secondSession = _tracker.Check(CreateMessage(1, "SENDER-B", "TARGET"));
 
         Assert.Equal(FixSequenceStatus.Accepted, firstSession.Status);
         Assert.Equal(FixSequenceStatus.Accepted, secondSession.Status);
+    }
+
+    [Fact]
+    public void Check_GapRecovery_ShouldAcceptMessagesInCorrectOrder()
+    {
+        var gapResult = _tracker.Check(CreateMessage(3));
+
+        Assert.Equal(FixSequenceStatus.GapDetected, gapResult.Status);
+
+        var first = _tracker.Check(CreateMessage(1));
+        var second = _tracker.Check(CreateMessage(2));
+        var third = _tracker.Check(CreateMessage(3));
+
+        Assert.Equal(FixSequenceStatus.Accepted, first.Status);
+        Assert.Equal(FixSequenceStatus.Accepted, second.Status);
+        Assert.Equal(FixSequenceStatus.Accepted, third.Status);
+
+        Assert.Equal(3, third.ExpectedSequenceNumber);
+    }
+
+    [Fact]
+    public async Task Check_ConcurrentSameSequence_ShouldAcceptOnlyOneMessage()
+    {
+        const int messageCount = 32;
+
+        var tasks = Enumerable
+            .Range(0, messageCount)
+            .Select(_ => Task.Run(() => _tracker.Check(CreateMessage(1))));
+
+        var results = await Task.WhenAll(tasks);
+
+        var acceptedCount = results.Count(result => result.Status == FixSequenceStatus.Accepted);
+
+        var rejectedCount = results.Count(result =>
+            result.Status == FixSequenceStatus.DuplicateOrOutOfOrder
+        );
+
+        Assert.Equal(1, acceptedCount);
+        Assert.Equal(messageCount - 1, rejectedCount);
+    }
+
+    [Fact]
+    public void Check_ReverseDirectionSessions_ShouldMaintainIndependentSequences()
+    {
+        var forwardFirst = _tracker.Check(CreateMessage(1, "SENDER-A", "SENDER-B"));
+
+        var reverseFirst = _tracker.Check(CreateMessage(1, "SENDER-B", "SENDER-A"));
+
+        var forwardSecond = _tracker.Check(CreateMessage(2, "SENDER-A", "SENDER-B"));
+
+        var reverseSecond = _tracker.Check(CreateMessage(2, "SENDER-B", "SENDER-A"));
+
+        Assert.Equal(FixSequenceStatus.Accepted, forwardFirst.Status);
+        Assert.Equal(FixSequenceStatus.Accepted, reverseFirst.Status);
+        Assert.Equal(FixSequenceStatus.Accepted, forwardSecond.Status);
+        Assert.Equal(FixSequenceStatus.Accepted, reverseSecond.Status);
+    }
+
+    [Fact]
+    public void Check_InvalidSequenceNumber_ShouldRejectZeroAndNegativeValues()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => _tracker.Check(CreateMessage(0)));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => _tracker.Check(CreateMessage(-1)));
     }
 
     private static FixMessage CreateMessage(
@@ -84,4 +141,3 @@ public class FixSessionSequenceTrackerTests
         );
     }
 }
-
