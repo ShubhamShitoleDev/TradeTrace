@@ -140,4 +140,98 @@ public class FixSessionSequenceTrackerTests
             Array.Empty<FixField>()
         );
     }
+
+    [Fact]
+    public async Task Execute_SameSession_ShouldSerializeProcessing()
+    {
+        using var firstEntered = new ManualResetEventSlim();
+        using var releaseFirst = new ManualResetEventSlim();
+        using var secondEntered = new ManualResetEventSlim();
+
+        var firstTask = Task.Run(() => _tracker.Execute(CreateMessage(1), result =>
+            {
+                firstEntered.Set();
+
+                if (!releaseFirst.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("First processing was not released.");
+                }
+
+                return result;
+            }));
+
+        Assert.True(firstEntered.Wait(TimeSpan.FromSeconds(5)));
+
+        var secondTask = Task.Run(() => _tracker.Execute(CreateMessage(2), result =>
+            {
+                secondEntered.Set();
+                return result;
+            }));
+
+        var enteredBeforeRelease = secondEntered.Wait(TimeSpan.FromMilliseconds(200));
+
+        releaseFirst.Set();
+
+        var results = await Task.WhenAll(firstTask, secondTask);
+
+        Assert.False(enteredBeforeRelease);
+        Assert.Equal(FixSequenceStatus.Accepted, results[0].Status);
+        Assert.Equal(FixSequenceStatus.Accepted, results[1].Status);
+    }
+
+    [Fact]
+    public async Task Execute_DifferentSessions_ShouldProcessIndependently()
+    {
+        using var firstEntered = new ManualResetEventSlim();
+        using var releaseFirst = new ManualResetEventSlim();
+
+        var firstTask = Task.Run(() =>
+            _tracker.Execute(CreateMessage(1, "SENDER-A", "TARGET"), result =>
+            {
+                firstEntered.Set();
+
+                if (!releaseFirst.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("First processing was not released.");
+                }
+
+                return result;
+            })
+        );
+
+        try
+        {
+            Assert.True(firstEntered.Wait(TimeSpan.FromSeconds(5)));
+
+            var secondTask = Task.Run(() =>
+                _tracker.Execute(CreateMessage(1, "SENDER-B", "TARGET"), result => result)
+            );
+
+            var secondResult = await secondTask.WaitAsync(TimeSpan.FromSeconds(2));
+
+            Assert.Equal(FixSequenceStatus.Accepted, secondResult.Status);
+        }
+        finally
+        {
+            releaseFirst.Set();
+        }
+
+        await firstTask;
+    }
+
+    [Fact]
+    public void Execute_ProcessingFails_ShouldKeepSequenceConsumed()
+    {
+        Assert.Throws<InvalidOperationException>(() =>
+            _tracker.Execute<FixSequenceCheckResult>(CreateMessage(1), _ =>
+                throw new InvalidOperationException("Processing failed.")
+            )
+        );
+
+        var retry = _tracker.Check(CreateMessage(1));
+
+        Assert.Equal(FixSequenceStatus.DuplicateOrOutOfOrder, retry.Status);
+
+        Assert.Equal(2, retry.ExpectedSequenceNumber);
+    }
 }

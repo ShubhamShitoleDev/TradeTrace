@@ -197,66 +197,66 @@ app.MapPost(
 
             var fixMessage = parseResult.Message;
 
-            // Step 2: Validate FIX session sequence.
-            var sequenceResult = sequenceTracker.Check(fixMessage);
-
-            if (!sequenceResult.IsAccepted)
+            // Execute the complete FIX processing pipeline under the session lock.
+            return sequenceTracker.Execute(fixMessage, sequenceResult =>
             {
-                return Results.Conflict(
+                // Step 1: Validate session sequence.
+                if (!sequenceResult.IsAccepted)
+                {
+                    return Results.Conflict(
+                        new
+                        {
+                            Error = sequenceResult.Status.ToString(),
+                            ExpectedSequenceNumber = sequenceResult.ExpectedSequenceNumber,
+                            ReceivedSequenceNumber = sequenceResult.ReceivedSequenceNumber,
+                            MissingFrom = sequenceResult.MissingFrom,
+                            MissingTo = sequenceResult.MissingTo,
+                        }
+                    );
+                }
+
+                // Step 2: Map FIX Execution Report to OrderEvent.
+                var mappingResult = mapper.Map(fixMessage);
+
+                if (!mappingResult.Success || mappingResult.OrderEvent is null)
+                {
+                    return Results.BadRequest(new { Error = mappingResult.Error });
+                }
+
+                var orderEvent = mappingResult.OrderEvent;
+
+                // Step 3: Find the order processor.
+                if (!store.TryGet(orderEvent.OrderId, out var processor) || processor is null)
+                {
+                    return Results.NotFound(
+                        new { Error = $"Order {orderEvent.OrderId} was not found." }
+                    );
+                }
+
+                // Step 4: Reconcile execution.
+                var result = processor.Process(orderEvent);
+
+                if (!result.Success)
+                {
+                    return Results.BadRequest(new { Error = result.Error });
+                }
+
+                var snapshot = processor.GetSnapshot();
+
+                // Step 5: Return updated order, ledger and sequence details.
+                return Results.Ok(
                     new
                     {
-                        Error = sequenceResult.Status.ToString(),
-                        ExpectedSequenceNumber = sequenceResult.ExpectedSequenceNumber,
-                        ReceivedSequenceNumber = sequenceResult.ReceivedSequenceNumber,
-                        MissingFrom = sequenceResult.MissingFrom,
-                        MissingTo = sequenceResult.MissingTo,
+                        Message = "FIX Execution Report processed successfully.",
+                        SequenceStatus = sequenceResult.Status.ToString(),
+                        SequenceNumber = sequenceResult.ReceivedSequenceNumber,
+                        Order = snapshot.Order,
+                        Executions = snapshot.Executions,
+                        TotalFilledQuantity = snapshot.TotalFilledQuantity,
+                        AverageFillPrice = snapshot.AverageFillPrice,
                     }
                 );
-            }
-
-            // Step 3: Map FIX Execution Report to OrderEvent.
-            var mappingResult = mapper.Map(fixMessage);
-
-            if (!mappingResult.Success || mappingResult.OrderEvent is null)
-            {
-                return Results.BadRequest(new { Error = mappingResult.Error });
-            }
-
-            var orderEvent = mappingResult.OrderEvent;
-
-            // Step 4: Find the order processor.
-            if (!store.TryGet(orderEvent.OrderId, out var processor) || processor is null)
-            {
-                return Results.NotFound(
-                    new { Error = $"Order {orderEvent.OrderId} was not found." }
-                );
-            }
-
-            // Step 5: Reconcile execution.
-            var result = processor.Process(orderEvent);
-
-            if (!result.Success)
-            {
-                return Results.BadRequest(new { Error = result.Error });
-            }
-
-            var snapshot = processor.GetSnapshot();
-
-            // Step 6: Return updated order, ledger and sequence details.
-            return Results.Ok(
-                new
-                {
-                    Message = "FIX Execution Report processed successfully.",
-
-                    SequenceStatus = sequenceResult.Status.ToString(),
-                    SequenceNumber = sequenceResult.ReceivedSequenceNumber,
-
-                    Order = snapshot.Order,
-                    Executions = snapshot.Executions,
-                    TotalFilledQuantity = snapshot.TotalFilledQuantity,
-                    AverageFillPrice = snapshot.AverageFillPrice,
-                }
-            );
+            });
         }
     )
     .WithTags("FIX")

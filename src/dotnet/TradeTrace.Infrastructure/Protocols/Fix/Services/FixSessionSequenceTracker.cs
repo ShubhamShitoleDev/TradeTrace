@@ -29,6 +29,31 @@ public sealed class FixSessionSequenceTracker
     {
         ArgumentNullException.ThrowIfNull(message);
 
+        var session = GetSession(message);
+
+        lock (session.SyncRoot)
+        {
+            return CheckUnderLock(message, session);
+        }
+    }
+
+    public T Execute<T>(FixMessage message, Func<FixSequenceCheckResult, T> processor)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(processor);
+
+        var session = GetSession(message);
+
+        lock (session.SyncRoot)
+        {
+            var sequenceResult = CheckUnderLock(message, session);
+
+            return processor(sequenceResult);
+        }
+    }
+
+    private SessionState GetSession(FixMessage message)
+    {
         if (message.SequenceNumber <= 0)
         {
             throw new ArgumentOutOfRangeException(
@@ -40,45 +65,45 @@ public sealed class FixSessionSequenceTracker
 
         var key = new SessionKey(message.SenderCompId, message.TargetCompId);
 
-        var session = _sessions.GetOrAdd(key, _ => new SessionState());
+        return _sessions.GetOrAdd(key, _ => new SessionState());
+    }
 
-        lock (session.SyncRoot)
+    private static FixSequenceCheckResult CheckUnderLock(FixMessage message, SessionState session)
+    {
+        var expected = session.NextExpectedSequenceNumber;
+        var received = message.SequenceNumber;
+
+        if (received == expected)
         {
-            var expected = session.NextExpectedSequenceNumber;
-            var received = message.SequenceNumber;
-
-            if (received == expected)
-            {
-                session.NextExpectedSequenceNumber++;
-
-                return new FixSequenceCheckResult(
-                    FixSequenceStatus.Accepted,
-                    expected,
-                    received,
-                    null,
-                    null
-                );
-            }
-
-            if (received > expected)
-            {
-                return new FixSequenceCheckResult(
-                    FixSequenceStatus.GapDetected,
-                    expected,
-                    received,
-                    expected,
-                    received - 1
-                );
-            }
+            session.NextExpectedSequenceNumber++;
 
             return new FixSequenceCheckResult(
-                FixSequenceStatus.DuplicateOrOutOfOrder,
+                FixSequenceStatus.Accepted,
                 expected,
                 received,
                 null,
                 null
             );
         }
+
+        if (received > expected)
+        {
+            return new FixSequenceCheckResult(
+                FixSequenceStatus.GapDetected,
+                expected,
+                received,
+                expected,
+                received - 1
+            );
+        }
+
+        return new FixSequenceCheckResult(
+            FixSequenceStatus.DuplicateOrOutOfOrder,
+            expected,
+            received,
+            null,
+            null
+        );
     }
 
     private readonly record struct SessionKey(string SenderCompId, string TargetCompId);
