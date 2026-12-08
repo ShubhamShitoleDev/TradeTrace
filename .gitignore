@@ -36,3 +36,6 @@ simulator/output/*
 # IDE
 .vscode/
 .idea/
+
+# Local vector database
+/data/chroma/
